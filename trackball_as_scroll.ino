@@ -16,7 +16,8 @@
 // until this is solved.
 #define USB_DEBUG 1
 // #define PRINT_DEBUG 0
-#define dead_zone 10 // possibley to eliminate accidental horizontal scroll
+#define dead_zone 100 // this effectively controls scroll speed
+#define SCROLL_MODE 1
 
 #if USB_DEBUG
 #define DBG_print(...)    Serial.print(__VA_ARGS__)
@@ -63,9 +64,11 @@ void setup()
   // wait until device mounted
   while( !USBDevice.mounted() ) delay(1);
 
-#if USB_DEBUG
-  while ( !Serial ) delay(10);   // wait for native usb
-#endif
+// this code below and other similar statements seemed to be preventing the code
+// from running unless the serial monitor is on.
+// #if USB_DEBUG
+//   while ( !Serial ) delay(10);   // wait for native usb
+// #endif
   DBG_println("USB Boot Mouse pass through");
 }
 
@@ -78,17 +81,17 @@ void loop()
 //--------------------------------------------------------------------+
 
 void setup1() {
-#if USB_DEBUG
-  while ( !Serial ) delay(10);   // wait for native usb
-#endif
+// #if USB_DEBUG
+//   while ( !Serial ) delay(10);   // wait for native usb
+// #endif
   DBG_println("Core1 setup to run TinyUSB host with pio-usb");
 
   // Check for CPU frequency, must be multiple of 120Mhz for bit-banging USB
   uint32_t cpu_hz = clock_get_hz(clk_sys);
   if ( cpu_hz != 120000000UL && cpu_hz != 240000000UL ) {
-#if USB_DEBUG
-    while ( !Serial ) delay(10);   // wait for native usb
-#endif
+// #if USB_DEBUG
+//     while ( !Serial ) delay(10);   // wait for native usb
+// #endif
     DBG_printf("Error: CPU Clock = %lu, PIO USB require CPU clock must be multiple of 120 Mhz\r\n", cpu_hz);
     DBG_println("Change your CPU Clock to either 120 or 240 Mhz in Menu->CPU Speed");
     while(1) delay(1);
@@ -111,7 +114,9 @@ void setup1() {
 #ifdef PIN_PIO_USB_HOST_VBUSEN
   digitalWrite(PIN_PIO_USB_HOST_VBUSEN, PIN_PIO_USB_HOST_VBUSEN_STATE);
 #endif
+
 }
+
 
 void loop1()
 {
@@ -192,37 +197,20 @@ void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance,
     len--;
   }
   if (usb_hid.ready() && (len > 2)) {
-    hid_mouse_report_t mouseRpt = {0};
-    mouseRpt.buttons = report[0];
-
-    // pan is horizontal scroll
-    x_tracker += (int8_t) report[1];
-    if (x_tracker >= dead_zone) {
-      mouseRpt.pan = 1;
-      x_tracker = 0;
+    hid_mouse_report_t mouseRpt;
+    if (SCROLL_MODE == 1){
+      mouseRpt = scrollMouseReport(report);
+    } else {
+      mouseRpt = cursorMouseReport(report);
     }
-    if (x_tracker <= (dead_zone * -1)) {
-      mouseRpt.pan = 255;
-      x_tracker = 0;
-    }
-
-    // wheel is vertical scroll
-    y_tracker += (int8_t) report[2];
-    if (y_tracker >= dead_zone) {
-      mouseRpt.wheel = 255;
-      y_tracker = 0;
-    }
-    if (y_tracker <= (dead_zone * -1)) {
-      mouseRpt.wheel = 1;
-      y_tracker = 0;
-    }
-
+    
     //     .-. .-..-. .---.  .----. .-.   .----.   .-.    .----.  .----. .-. .-.   .-. .-..----..----. .----.
     // |  `| || |/  ___}/  {}  \| |   | {_     | |   /  {}  \/  {}  \| |/ /    | {_} || {_  | {}  }| {_  
     // | |\  || |\     }\      /| `--.| {__    | `--.\      /\      /| |\ \    | { } || {__ | .-. \| {__ 
     // `-' `-'`-' `---'  `----' `----'`----'   `----' `----'  `----' `-' `-'   `-' `-'`----'`-' `-'`----'
 
-    DBG_printf("%d,%d\r\n",x_tracker,y_tracker);
+    // DBG_printf("%d,%d\r\n",x_tracker,y_tracker);
+    DBG_printf("%d,%d\r\n",report[1],report[2]);
     
     // mouseRpt.x = report[1];
     // mouseRpt.y = report[2];
@@ -244,4 +232,43 @@ void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance,
   if (!tuh_hid_receive_report(dev_addr, instance)) {
     DBG_println("Error: cannot request to receive report");
   }
+}
+
+hid_mouse_report_t scrollMouseReport(uint8_t const *report) {
+  hid_mouse_report_t mouseRpt = {0};
+  mouseRpt.buttons = report[0];
+
+  // pan is horizontal scroll
+  x_tracker += (int8_t) report[1];
+  if (x_tracker >= dead_zone) {
+    mouseRpt.pan = 1;
+    x_tracker = 0;
+  }
+  if (x_tracker <= (dead_zone * -1)) {
+    mouseRpt.pan = 10;
+    x_tracker = 0;
+  }
+
+  // wheel is vertical scroll
+  y_tracker += (int8_t) report[2];
+  if (y_tracker >= dead_zone) {
+    mouseRpt.wheel = 10;
+    y_tracker = 0;
+  }
+  if (y_tracker <= (dead_zone * -1)) {
+    mouseRpt.wheel = 1;
+    y_tracker = 0;
+  }
+
+  return mouseRpt;
+}
+
+hid_mouse_report_t cursorMouseReport(uint8_t const *report) {
+  hid_mouse_report_t mouseRpt = {0};
+  mouseRpt.buttons = report[0];
+
+  mouseRpt.x = report[1];
+  mouseRpt.y = report[2];
+
+  return mouseRpt;
 }
